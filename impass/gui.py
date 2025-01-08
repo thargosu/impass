@@ -7,335 +7,55 @@ from typing import Any, Optional, Dict, Callable
 
 from .db import pwgen, DEFAULT_NEW_PASSWORD_OCTETS, Database
 
-gi.require_version("Gtk", "3.0")
+gi.require_version("Gtk", "4.0")
 from gi.repository import Gtk  # type: ignore # noqa: E402
 from gi.repository import GObject  # noqa: E402
 from gi.repository import Gdk  # noqa: E402
+from gi.repository import Gio  # noqa: E402
+from gi.repository import GLib  # noqa: E402
 
 
 ############################################################
 
 
-# Assumes that the func_data is set to the number of the text column in the
-# model.
-def _match_func(completion: Any, key: str, iter: int, column: str) -> bool:
-    model = completion.get_model()
-    text = model[iter][column]
-    if text.lower().find(key.lower()) > -1:
-        return True
-    return False
+class ImpassContext(GObject.Object):  # type: ignore[misc]
+    ctx = GObject.Property(type=str)
+
+    def __init__(self, ctx: str, date: str) -> None:
+        super().__init__()
+        self.ctx = ctx
+        self.date = date
 
 
-_gui_layout = """<?xml version="1.0" encoding="UTF-8"?>
-<!-- Generated with glade 3.20.0 -->
-<interface>
-  <requires lib="gtk+" version="3.20"/>
-  <object class="GtkMenu" id="emitmenu">
-    <property name="visible">True</property>
-    <property name="can_focus">False</property>
-    <property name="halign">end</property>
-    <child>
-      <object class="GtkImageMenuItem" id="deletemenuitem">
-        <property name="label">gtk-delete</property>
-        <property name="visible">True</property>
-        <property name="can_focus">False</property>
-        <property name="use_underline">True</property>
-        <property name="use_stock">True</property>
-      </object>
-    </child>
-  </object>
-  <object class="GtkMenu" id="createmenu">
-    <property name="visible">True</property>
-    <property name="can_focus">False</property>
-    <property name="halign">end</property>
-    <child>
-      <object class="GtkImageMenuItem" id="custommenuitem">
-        <property name="label" translatable="yes">Create custom…</property>
-        <property name="visible">True</property>
-        <property name="can_focus">False</property>
-        <property name="use_underline">True</property>
-      </object>
-    </child>
-  </object>
-  <object class="GtkWindow" id="impass-gui">
-    <property name="can_focus">False</property>
-    <property name="border_width">4</property>
-    <property name="title" translatable="yes">impass</property>
-    <property name="icon_name">dialog-password</property>
-    <child>
-      <object class="GtkBox">
-        <property name="visible">True</property>
-        <property name="can_focus">False</property>
-        <property name="orientation">vertical</property>
-        <child>
-          <object class="GtkBox" id="warning">
-            <property name="visible">False</property>
-            <property name="can_focus">False</property>
-            <property name="orientation">vertical</property>
-            <child>
-              <object class="GtkLabel" id="notification">
-                <property name="visible">True</property>
-                <property name="can_focus">False</property>
-                <property name="label" translatable="yes"
->WARNING: could not validate signature on db file!</property>
-                <attributes>
-                  <attribute name="foreground" value="#cccc00000000"/>
-                </attributes>
-              </object>
-              <packing>
-                <property name="expand">False</property>
-                <property name="fill">True</property>
-                <property name="position">0</property>
-              </packing>
-            </child>
-            <child>
-              <object class="GtkSeparator">
-                <property name="visible">True</property>
-                <property name="can_focus">False</property>
-              </object>
-              <packing>
-                <property name="expand">False</property>
-                <property name="fill">True</property>
-                <property name="position">1</property>
-              </packing>
-            </child>
-          </object>
-          <packing>
-            <property name="expand">False</property>
-            <property name="fill">True</property>
-            <property name="position">0</property>
-          </packing>
-        </child>
-        <child>
-          <object class="GtkLabel" id="description">
-            <property name="visible">True</property>
-            <property name="can_focus">False</property>
-            <property name="label">Global state of impass gui</property>
-          </object>
-          <packing>
-            <property name="expand">True</property>
-            <property name="fill">True</property>
-            <property name="position">1</property>
-          </packing>
-        </child>
-        <child>
-          <object class="GtkBox" id="simplebox">
-            <property name="visible">True</property>
-            <property name="can_focus">False</property>
-            <child>
-              <object class="GtkEntry" id="simplectxentry">
-                <property name="visible">True</property>
-                <property name="can_focus">True</property>
-                <property name="width_chars">50</property>
-                <property name="placeholder_text" translatable="yes"
->Enter context…</property>
-              </object>
-              <packing>
-                <property name="expand">True</property>
-                <property name="fill">True</property>
-                <property name="position">0</property>
-              </packing>
-            </child>
-            <child>
-              <object class="GtkButton" id="simplebtn">
-                <property name="label" translatable="yes">Emit</property>
-                <property name="visible">True</property>
-                <property name="can_focus">True</property>
-                <property name="receives_default">True</property>
-              </object>
-              <packing>
-                <property name="expand">False</property>
-                <property name="fill">True</property>
-                <property name="position">1</property>
-              </packing>
-            </child>
-            <child>
-              <object class="GtkMenuButton" id="simplemenubtn">
-                <property name="visible">True</property>
-                <property name="can_focus">True</property>
-                <property name="receives_default">True</property>
-              </object>
-              <packing>
-                <property name="expand">False</property>
-                <property name="fill">True</property>
-                <property name="position">2</property>
-              </packing>
-            </child>
-          </object>
-          <packing>
-            <property name="expand">False</property>
-            <property name="fill">True</property>
-            <property name="position">2</property>
-          </packing>
-        </child>
-        <child>
-          <object class="GtkBox" id="ctxbox">
-            <property name="can_focus">False</property>
-            <child>
-              <object class="GtkLabel" id="ctxlabel">
-                <property name="visible">True</property>
-                <property name="can_focus">False</property>
-                <property name="label" translatable="yes">Context:</property>
-              </object>
-              <packing>
-                <property name="expand">False</property>
-                <property name="fill">True</property>
-                <property name="position">0</property>
-              </packing>
-            </child>
-            <child>
-              <object class="GtkBox" id="ctxbox2">
-                <property name="visible">True</property>
-                <property name="can_focus">False</property>
-                <property name="orientation">vertical</property>
-                <child>
-                  <object class="GtkEntry" id="ctxentry">
-                    <property name="visible">True</property>
-                    <property name="can_focus">True</property>
-                    <property name="placeholder_text"translatable="yes"
->Enter context…</property>
-                  </object>
-                  <packing>
-                    <property name="expand">False</property>
-                    <property name="fill">True</property>
-                    <property name="position">0</property>
-                  </packing>
-                </child>
-                <child>
-                  <object class="GtkBox" id="ctxwarning">
-                    <property name="visible">True</property>
-                    <property name="can_focus">False</property>
-                    <child>
-                      <object class="GtkLabel" id="ctxwarninglabel">
-                        <property name="visible">True</property>
-                        <property name="can_focus">False</property>
-                        <property name="label" translatable="yes"
->This context already exists!</property>
-                        <attributes>
-                          <attribute name="style" value="italic"/>
-                          <attribute name="foreground" value="#cccc00000000"/>
-                        </attributes>
-                      </object>
-                      <packing>
-                        <property name="expand">True</property>
-                        <property name="fill">True</property>
-                        <property name="position">0</property>
-                      </packing>
-                    </child>
-                  </object>
-                  <packing>
-                    <property name="expand">False</property>
-                    <property name="fill">True</property>
-                    <property name="position">1</property>
-                  </packing>
-                </child>
-              </object>
-              <packing>
-                <property name="expand">True</property>
-                <property name="fill">True</property>
-                <property name="position">1</property>
-              </packing>
-            </child>
-          </object>
-          <packing>
-            <property name="expand">False</property>
-            <property name="fill">True</property>
-            <property name="position">2</property>
-          </packing>
-        </child>
-        <child>
-          <object class="GtkBox" id="passbox">
-            <property name="can_focus">False</property>
-            <child>
-              <object class="GtkLabel" id="passlabel">
-                <property name="visible">True</property>
-                <property name="can_focus">False</property>
-                <property name="label" translatable="yes">Password:</property>
-              </object>
-              <packing>
-                <property name="expand">False</property>
-                <property name="fill">True</property>
-                <property name="position">0</property>
-              </packing>
-            </child>
-            <child>
-              <object class="GtkBox" id="passbox2">
-                <property name="visible">True</property>
-                <property name="can_focus">False</property>
-                <property name="orientation">vertical</property>
-                <child>
-                  <object class="GtkEntry" id="passentry">
-                    <property name="visible">True</property>
-                    <property name="visibility">False</property>
-                    <property name="can_focus">True</property>
-                    <property name="primary_icon_stock">gtk-refresh</property>
-                    <property name="secondary_icon_stock">gtk-find</property>
-                    <property name="primary_icon_tooltip_text" translatable="yes"
->generate a new password</property>
-                    <property name="secondary_icon_tooltip_text" translatable="yes"
->show password</property>
-                    <property name="placeholder_text" translatable="yes"
->You must enter a password!</property>
-                    <property name="input_purpose">password</property>
-                  </object>
-                  <packing>
-                    <property name="expand">False</property>
-                    <property name="fill">True</property>
-                    <property name="position">0</property>
-                  </packing>
-                </child>
-                <child>
-                  <object class="GtkLabel" id="passdescription">
-                    <property name="visible">True</property>
-                    <property name="can_focus">False</property>
-                    <property name="label" translatable="yes"
->%d characters, %d lowercase, etc…</property>
-                     <attributes>
-                       <attribute name="style" value="italic"/>
-                     </attributes>
-                  </object>
-                  <packing>
-                    <property name="expand">False</property>
-                    <property name="fill">True</property>
-                    <property name="position">1</property>
-                  </packing>
-                </child>
-              </object>
-              <packing>
-                <property name="expand">True</property>
-                <property name="fill">True</property>
-                <property name="position">1</property>
-              </packing>
-            </child>
-            <child>
-              <object class="GtkButton" id="createbtn">
-                <property name="label" translatable="yes">Create and emit</property>
-                <property name="visible">True</property>
-                <property name="can_focus">True</property>
-                <property name="receives_default">True</property>
-              </object>
-              <packing>
-                <property name="expand">False</property>
-                <property name="fill">True</property>
-                <property name="position">2</property>
-              </packing>
-            </child>
-          </object>
-          <packing>
-            <property name="expand">False</property>
-            <property name="fill">True</property>
-            <property name="position">3</property>
-          </packing>
-        </child>
-      </object>
-    </child>
-  </object>
-</interface>
-"""
+class ImpassContextSorter(Gtk.Sorter):  # type: ignore[misc]
+    def do_compare(self, a: ImpassContext, b: ImpassContext) -> Gtk.Ordering:
+        if a.ctx < b.ctx:
+            return Gtk.Ordering.SMALLER
+        elif a.ctx == b.ctx:
+            return Gtk.Ordering.EQUAL
+        return Gtk.Ordering.LARGER
+
+
+class ImpassListItemFactory(Gtk.SignalListItemFactory):  # type: ignore[misc]
+    def __init__(self, gui: Gui) -> None:
+        super().__init__()
+        self.gui = gui
+        self.connect("setup", ImpassListItemFactory.setup_hook)
+        self.connect("bind", ImpassListItemFactory.bind_hook)
+
+    def setup_hook(self, item: Gtk.ListItem) -> None:
+        label = Gtk.Label(halign=Gtk.Align.START, hexpand=True)
+        item.set_child(label)
+
+    def bind_hook(self, item: Gtk.ListItem) -> None:
+        label: Gtk.Label = item.get_child()
+        ctx: ImpassContext = item.get_item()
+        label.set_label(ctx.ctx)
+        label.set_tooltip_text(ctx.date)
 
 
 class Gui:
-    """Impass X-based query UI."""
+    """Impass GTK-based query UI."""
 
     def __init__(self, db: Database, query: Optional[str] = None) -> None:
         """
@@ -348,7 +68,7 @@ class Gui:
         +------------------- ctxbox -----------------------+
         |          | +----- ctxbox2 -----------------------+
         | ctxlabel | | [_ctxentry________________________] |
-        |          | +----- ctxwarning --------------------+ (ctxwarning only shows when
+        |          | +---------------- --------------------+ (ctxwarninglabel shows when
         |          | | ctxwarninglabel                     |  ctxentry matches existing
         |          | +-------------------------------------+  entry (createbtn is also
         +------------------- passbox ----------------------+  disabled in this case))
@@ -358,16 +78,18 @@ class Gui:
         +-----------+------------------------+-------------+
         """
         self.db = db
+        self.query = query
         self.selected: Optional[Dict[str, str]] = None
-        self.window: Gtk.Widget
-        self.entry: Gtk.Widget
-        self.label: Gtk.Widget
+        self.window: Gtk.Window
+        self.entry: Gtk.Entry
+        self.label: Gtk.Label
+        self.app: Gtk.Application
         if query is not None:
             query = query.strip()
 
         if query:
             # If we have an intial query, directly do a search without
-            # initializing any X objects.  This will initialize the
+            # initializing any Gtk objects.  This will initialize the
             # database and potentially return entries.
             r = self.db.search(query)
             # If only a single entry is found, _search() will set the
@@ -379,126 +101,274 @@ class Gui:
                 self.selected = r[list(r.keys())[0]]
                 return
 
-        self.builder: Gtk.Builder = Gtk.Builder.new_from_string(
-            _gui_layout, len(_gui_layout)
+        self.app = Gtk.Application(application_id="net.cmrg.impass")
+        self.app.connect("activate", self.on_activate)
+
+    def on_activate(self, app: Gtk.Application) -> None:
+        self.window = Gtk.ApplicationWindow(application=app)
+        self.window.set_title("🔒Impass Password Manager")
+
+        self.frame = Gtk.Box(name="frame", orientation=Gtk.Orientation.VERTICAL)
+        self.window.set_child(self.frame)
+
+        self.css = Gtk.CssProvider()
+        self.css.load_from_string(
+            """
+        label.warning {
+          color: red;
+        }
+        label.info {
+          font-style: italic;
+        }
+        popover.nondefaultaction contents {
+          border-top-left-radius: 0px;
+          border-top-right-radius: 0px;
+        }
+        popover.completion contents {
+          border-radius: 0px;
+          padding: 1px;
+        }
+        """
         )
-        self.window = self.builder.get_object("impass-gui")
-        self.entry = self.builder.get_object("simplectxentry")
-        self.simplebtn = self.builder.get_object("simplebtn")
-        self.simplemenubtn = self.builder.get_object("simplemenubtn")
-        self.emitmenu = self.builder.get_object("emitmenu")
-        self.createmenu = self.builder.get_object("createmenu")
-        self.warning = self.builder.get_object("warning")
-        self.ctxentry = self.builder.get_object("ctxentry")
-        self.ctxwarning = self.builder.get_object("ctxwarning")
-        self.ctxwarninglabel = self.builder.get_object("ctxwarninglabel")
-        self.createbtn = self.builder.get_object("createbtn")
-        self.passentry = self.builder.get_object("passentry")
-        self.passdescription = self.builder.get_object("passdescription")
 
-        self.simplebox = self.builder.get_object("simplebox")
-        self.ctxbox = self.builder.get_object("ctxbox")
-        self.passbox = self.builder.get_object("passbox")
+        self.warning = Gtk.Box(
+            name="warning",
+            orientation=Gtk.Orientation.VERTICAL,
+            visible=False,
+        )
+        self.frame.append(self.warning)
+        self.notification = Gtk.Label(
+            name="notification",
+            css_classes=["warning"],
+            label="⚠ could not validate signature on db file!",
+        )
+        self.warning.append(self.notification)
+        self.warning.append(Gtk.Separator())
 
-        if self.db.sigvalid is False:
-            self.warning.show()
+        self.description = Gtk.Label(
+            name="description",
+            label="Global state of impass gui",
+        )
+        self.frame.append(self.description)
+        self.simplebox = Gtk.Box(name="simplebox")
+        self.frame.append(self.simplebox)
+        self.entry = Gtk.Entry(
+            name="simplectxentry",
+            hexpand=True,
+            width_chars=50,
+            placeholder_text="Enter context…",
+        )
+        self.simplebox.append(self.entry)
+        self.simplebtn = Gtk.Button(name="simplebtn", label="Emit")
+        self.simplebox.append(self.simplebtn)
+        self.simplemenubtn = Gtk.MenuButton(name="simplemenubtn")
+        self.simplebox.append(self.simplemenubtn)
 
-        completion = Gtk.EntryCompletion()
-        self.entry.set_completion(completion)
-        liststore = Gtk.ListStore(GObject.TYPE_STRING)
-        completion.set_model(liststore)
-        completion.set_text_column(0)
-        completion.set_match_func(_match_func, 0)  # 0 is column number
-        context_len = 50
-        for context in sorted(filter(lambda x: x == x.strip(), self.db), key=str.lower):
-            if len(context) > context_len:
-                context_len = len(context)
-            liststore.append([context])
+        self.ctxbox = Gtk.Box(name="ctxbox", visible=False)
+        self.frame.append(self.ctxbox)
+        self.ctxlabel = Gtk.Label(name="ctxlabel", label="Context:")
+        self.ctxbox.append(self.ctxlabel)
+        self.ctxbox2 = Gtk.Box(name="ctxbox2", orientation=Gtk.Orientation.VERTICAL)
+        self.ctxbox.append(self.ctxbox2)
+        self.ctxentry = Gtk.Entry(
+            name="ctxentry",
+            hexpand=True,
+            placeholder_text="Enter context…",
+        )
+        self.ctxbox2.append(self.ctxentry)
+        self.ctxwarninglabel = Gtk.Label(
+            name="ctxwarninglabel",
+            visible=False,
+            css_classes=["warning"],
+            label="⚠ This context already exists!",
+        )
+        self.ctxbox2.append(self.ctxwarninglabel)
+
+        self.passbox = Gtk.Box(name="passbox", visible=False)
+        self.frame.append(self.passbox)
+        self.passlabel = Gtk.Label(name="passlabel", label="Password:")
+        self.passbox.append(self.passlabel)
+        self.passbox2 = Gtk.Box(name="passbox2", orientation=Gtk.Orientation.VERTICAL)
+        self.passbox.append(self.passbox2)
+        self.passentry = Gtk.Entry(
+            name="passentry",
+            hexpand=True,
+            visibility=False,
+            primary_icon_name="view-refresh",
+            secondary_icon_name="edit-find",
+            primary_icon_tooltip_text="generate a new password",
+            secondary_icon_tooltip_text="show_password",
+            placeholder_text="You must enter a password",
+            input_purpose=Gtk.InputPurpose.PASSWORD,
+        )
+        self.passbox2.append(self.passentry)
+        self.passdescription = Gtk.Label(
+            name="passdescription",
+            css_classes=["info"],
+            label="%d characters, %d lowercase, etc…",
+        )
+        self.passbox2.append(self.passdescription)
+        self.createbtn = Gtk.Button(
+            name="createbtn",
+            label="Create and emit",
+            receives_default=True,
+        )
+        self.passbox.append(self.createbtn)
+
+        self.completion = Gtk.Popover(
+            name="completion",
+            position=Gtk.PositionType.BOTTOM,
+            halign=Gtk.Align.START,
+            has_arrow=False,
+            css_classes=["completion", "background"],
+            autohide=False,
+        )
+        self.simplebox.append(self.completion)
+
+        delaction = self.add_action("delete", self.deleteclicked)
+        customaction = self.add_action("createcustom", self.customclicked)
+        refreshpassaction = self.add_action("refreshpass", self.refreshpass)
+        showpassaction = self.add_action("showpass", self.showhidepass)
+        simpleaction = self.add_action("simple", self.simpleclicked)
+        createaction = self.add_action("create", self.create)
+
+        emitmenu = Gio.Menu()
+        emitmenu.insert(0, "Delete", "win.delete")
+        self.emitmenu = Gtk.PopoverMenu(
+            name="emitmenu",
+            menu_model=emitmenu,
+            has_arrow=False,
+            halign=Gtk.Align.END,
+            css_classes=["nondefaultaction", "background"],
+            position=Gtk.PositionType.BOTTOM,
+        )
+
+        createmenu = Gio.Menu()
+        createmenu.insert(0, "Create custom…", "win.createcustom")
+        self.createmenu = Gtk.PopoverMenu(
+            name="createmenu",
+            menu_model=createmenu,
+            has_arrow=False,
+            halign=Gtk.Align.END,
+            css_classes=["nondefaultaction", "background"],
+            position=Gtk.PositionType.BOTTOM,
+        )
+
+        self.warning.set_visible(not self.db.sigvalid)
+
+        self.passmenu = Gio.Menu()
+        self.passmenu.insert(0, "_Generate a new password", "win.refreshpass")
+        self.passmenu.insert(1, "_Show password", "win.showpass")
+        self.passentry.set_extra_menu(self.passmenu)
+
+        self.eck = Gtk.EventControllerKey()
+        self.eck.connect("key-pressed", self.keypress)
+        self.window.add_controller(self.eck)
+        Gtk.StyleContext().add_provider_for_display(
+            self.window.get_display(),
+            self.css,
+            Gtk.STYLE_PROVIDER_PRIORITY_USER,
+        )
+
         self.window.connect("destroy", self.destroy)
-        self.window.connect("key-press-event", self.keypress)
         self.entry.connect("activate", self.simpleclicked)
         self.entry.connect("changed", self.update_simple_context_entry)
-        self.entry.connect("populate-popup", self.simple_ctx_popup)
         self.simplebtn.connect("clicked", self.simpleclicked)
-        self.builder.get_object("deletemenuitem").connect(
-            "activate", self.deleteclicked
-        )
-        self.builder.get_object("custommenuitem").connect(
-            "activate", self.customclicked
-        )
         self.ctxentry.connect("changed", self.update_ctxentry)
         self.ctxentry.connect("activate", self.customcreateclicked)
         self.passentry.connect("changed", self.update_passentry)
         self.passentry.connect("activate", self.customcreateclicked)
         self.passentry.connect("icon-press", self.passentry_icon_clicked)
-        self.passentry.connect("populate-popup", self.passentry_popup)
         self.createbtn.connect("clicked", self.customcreateclicked)
 
-        if query:
-            self.entry.set_text(query)
+        self.ctxlist = Gio.ListStore()
+        for ctx in self.db:
+            self.ctxlist.append(ImpassContext(ctx, self.db[ctx]["date"]))
+
+        self.completionfilter = Gtk.CustomFilter()
+        self.selector = Gtk.SingleSelection()
+        self.completion_filter_model = Gtk.FilterListModel(
+            model=self.ctxlist,
+            filter=self.completionfilter,
+        )
+        self.sorted_model = Gtk.SortListModel(
+            model=self.completion_filter_model,
+            sorter=ImpassContextSorter(),
+        )
+        self.selector.set_model(self.sorted_model)
+        self.completionlist = Gtk.ListView(
+            model=self.selector,
+            factory=ImpassListItemFactory(self),
+            single_click_activate=True,
+        )
+        self.completion.set_child(self.completionlist)
+        self.completionlist.connect(
+            "activate",
+            lambda listview, pos: self.completion_clicked(
+                listview.get_model().get_item(pos).ctx
+            ),
+        )
+
+        if self.query:
+            self.entry.set_text(self.query)
         self.set_state("Enter context for desired password:")
         self.update_simple_context_entry(None)
-        self.window.show()
+        self.window.present()
+
+    def add_action(
+        self,
+        label: str,
+        func: Callable[[Optional[Gio.Action], Optional[GLib.Variant]], None],
+    ) -> Gio.Action:
+        ret = Gio.SimpleAction.new(label, None)
+        ret.connect("activate", func)
+        self.window.add_action(ret)
+        return ret
 
     def set_state(self, state: str) -> None:
-        self.builder.get_object("description").set_label(state)
+        self.description.set_label(state)
+
+    def completion_clicked(self, label: str) -> None:
+        self.entry.set_text(label)
+        self.completion.set_visible(False)
+        self.entry.grab_focus()
 
     def update_simple_context_entry(self, widget: Optional[Gtk.Widget]) -> None:
         sctx = self.entry.get_text().strip()
+        max_matches = 40
+        matches = []
 
+        if sctx is not None and sctx != "":
+            matches = sorted(filter(lambda x: sctx.lower() in x.lower(), self.db))[
+                :max_matches
+            ]
+        if len(matches) == 0:
+            self.completion.set_visible(False)
+        else:
+            lsctx = sctx.lower()
+            self.completionfilter.set_filter_func(lambda x: lsctx in x.ctx.lower())
+            self.completion.set_visible(True)
+
+        menu = Gio.Menu()
         if sctx in self.db:
             self.simplebtn.set_label("Emit")
-            self.simplemenubtn.set_popup(self.emitmenu)
+            self.simplemenubtn.set_popover(self.emitmenu)
+            menu.insert(0, f"Emit password for '{sctx}'", "win.simple")
+            menu.insert(1, f"Delete password for '{sctx}'", "win.delete")
         elif sctx is None or sctx == "":
             self.simplebtn.set_label("Create…")
-            self.simplemenubtn.set_popup(None)
+            self.simplemenubtn.set_popover(None)
+            menu.insert(0, "Create custom password…", "win.createcustom")
         else:
             self.simplebtn.set_label("Create")
-            self.simplemenubtn.set_popup(self.createmenu)
+            self.simplemenubtn.set_popover(self.createmenu)
+            menu.insert(0, f"Create and emit password for '{sctx}'", "win.create")
+            menu.insert(1, f"Create custom password for '{sctx}'", "win.createcustom")
+        self.entry.set_extra_menu(menu)
 
-    def add_to_menu(
-        self,
-        menu: Gtk.Widget,
-        name: str,
-        onclicked: Callable[[Gui], None],
-        position: int,
+    def simpleclicked(
+        self, action: Optional[Gio.Action] = None, param: Optional[GLib.Variant] = None
     ) -> None:
-        x = Gtk.MenuItem(label=name)
-        x.connect("activate", onclicked)
-        x.show()
-        menu.insert(x, position)
-
-    def simple_ctx_popup(
-        self, entry: Gtk.Widget, widget: Gtk.Widget, data: Optional[Any] = None
-    ) -> None:
-        sctx = self.entry.get_text().strip()
-        if sctx in self.db:
-            self.add_to_menu(
-                widget, "Emit password for '" + sctx + "'", self.simpleclicked, 0
-            )
-            self.add_to_menu(
-                widget, "Delete password for '" + sctx + "'", self.deleteclicked, 1
-            )
-            pos = 2
-        elif sctx is None or sctx == "":
-            self.add_to_menu(widget, "Create custom password…", self.customclicked, 0)
-            pos = 1
-        else:
-            self.add_to_menu(
-                widget, "Create and emit password for '" + sctx + "'", self.create, 0
-            )
-            self.add_to_menu(
-                widget,
-                "Create custom password for '" + sctx + "'…",
-                self.customclicked,
-                1,
-            )
-            pos = 2
-        sep = Gtk.SeparatorMenuItem()
-        sep.show()
-        widget.insert(sep, pos)
-
-    def simpleclicked(self, widget: Gtk.Widget) -> None:
         sctx = self.entry.get_text().strip()
         if sctx in self.db:
             self.selected = self.db[sctx]
@@ -507,46 +377,71 @@ class Gui:
                     "weird -- no context found even though there should be one"
                 )
             else:
-                Gtk.main_quit()
+                self.window.close()
         elif sctx is None or sctx == "":
             self.customclicked(None)
         else:
             self.create(None)
 
-    def keypress(self, widget: Gtk.Widget, event: Gdk.EventKey) -> None:
-        if event.keyval == Gdk.KEY_Escape:
-            Gtk.main_quit()
+    def keypress(
+        self,
+        keycontroller: Gtk.EventControllerKey,
+        key: int,
+        code: int,
+        mods: Gdk.ModifierType,
+    ) -> None:
+        if key == Gdk.KEY_Escape:
+            if self.completion.get_visible():
+                self.completion.set_visible(False)
+            else:
+                self.app.quit()
 
-    def create(self, widget: Gtk.Widget, data: Optional[Any] = None) -> None:
+    def create(
+        self,
+        action: Optional[Gio.Action] = None,
+        param: Optional[GLib.Variant] = None,
+    ) -> None:
         sctx = self.entry.get_text().strip()
         self.selected = self.db.add(sctx)
         self.db.save()
-        Gtk.main_quit()
+        self.window.close()
 
-    def deleteclicked(self, widget: Gtk.Widget) -> None:
+    def deleteclicked(
+        self,
+        action: Optional[Gio.Action] = None,
+        param: Optional[GLib.Variant] = None,
+    ) -> None:
         sctx = self.entry.get_text().strip()
         confirmation = Gtk.MessageDialog(
-            parent=self.window,
+            transient_for=self.window,
             modal=True,
-            destroy_with_parent=True,
             buttons=Gtk.ButtonsType.OK_CANCEL,
             message_type=Gtk.MessageType.QUESTION,
             text="Are you sure you want to delete the password for '" + sctx + "'?",
         )
-        answer = confirmation.run()
-        confirmation.destroy()
-        if answer == Gtk.ResponseType.OK:
-            self.selected = None
+
+        def delok(_: Optional[Gtk.Widget]) -> None:
             self.db.remove(sctx)
             self.db.save()
-            Gtk.main_quit()
+            confirmation.close()
+            self.window.close()
 
-    def customclicked(self, widget: Gtk.Widget) -> None:
+        ok = confirmation.get_widget_for_response(Gtk.ResponseType.OK)
+        ok.connect("clicked", delok)
+        cancel = confirmation.get_widget_for_response(Gtk.ResponseType.CANCEL)
+        cancel.connect("clicked", lambda x: confirmation.close())
+        confirmation.present()
+
+    def customclicked(
+        self,
+        action: Optional[Gio.Action] = None,
+        param: Optional[GLib.Variant] = None,
+    ) -> None:
         if self.ctxentry is None or self.entry is None:
             raise Exception("Gui is not initialized")
-        self.simplebox.hide()
-        self.ctxbox.show()
-        self.passbox.show()
+        self.simplebox.set_visible(False)
+        self.ctxbox.set_visible(True)
+        self.passbox.set_visible(True)
         self.ctxentry.set_text(self.entry.get_text())
         selection = self.entry.get_selection_bounds()
         if selection:
@@ -563,14 +458,14 @@ class Gui:
     ) -> None:
         sctx = self.ctxentry.get_text().strip()
         if sctx in self.db:
-            self.ctxwarning.show()
+            self.ctxwarninglabel.set_visible(True)
             self.ctxwarninglabel.set_text("The context '%s' already exists!" % (sctx))
             self.createbtn.set_sensitive(False)
         elif sctx is None or sctx == "":
-            self.ctxwarning.hide()
+            self.ctxwarninglabel.set_visible(False)
             self.createbtn.set_sensitive(False)
         else:
-            self.ctxwarning.hide()
+            self.ctxwarninglabel.set_visible(False)
             self.createbtn.set_sensitive(self.passentry.get_text() != "")
 
     def update_passentry(
@@ -600,37 +495,29 @@ class Gui:
         self,
         widget: Gtk.Widget,
         pos: Gtk.EntryIconPosition,
-        event: Optional[Gdk.Event] = None,
         data: Optional[Any] = None,
     ) -> None:
         if pos == Gtk.EntryIconPosition.PRIMARY:
             self.refreshpass()
         elif pos == Gtk.EntryIconPosition.SECONDARY:
-            newvis = not self.passentry.get_visibility()
-            self.passentry.set_visibility(newvis)
-            self.passentry.set_icon_tooltip_text(
-                Gtk.EntryIconPosition.SECONDARY,
-                "hide password" if newvis else "show password",
-            )
+            self.showhidepass()
 
-    def passentry_popup(
-        self, entry: Gtk.Entry, widget: Gtk.Widget, data: Optional[Any] = None
+    def showhidepass(
+        self,
+        action: Optional[Gio.Action] = None,
+        param: Optional[GLib.Variant] = None,
     ) -> None:
-        self.add_to_menu(widget, "Generate a new password", self.refreshpass, 0)
-        self.add_to_menu(
-            widget,
-            "Hide password" if self.passentry.get_visibility() else "Show password",
-            lambda x: self.passentry_icon_clicked(
-                widget, Gtk.EntryIconPosition.SECONDARY
-            ),
-            1,
-        )
-        sep = Gtk.SeparatorMenuItem()
-        sep.show()
-        widget.insert(sep, 2)
+        newvis = not self.passentry.get_visibility()
+        self.passentry.set_visibility(newvis)
+        label = "Hide password" if newvis else "Show password"
+        self.passentry.set_icon_tooltip_text(Gtk.EntryIconPosition.SECONDARY, label)
+        self.passmenu.remove(1)
+        self.passmenu.insert(1, f"_{label}", "win.showpass")
 
     def refreshpass(
-        self, widget: Optional[Gtk.Widget] = None, event: Optional[Gdk.Event] = None
+        self,
+        action: Optional[Gio.Action] = None,
+        param: Optional[GLib.Variant] = None,
     ) -> None:
         pwsize = os.environ.get("IMPASS_PASSWORD", DEFAULT_NEW_PASSWORD_OCTETS)
         try:
@@ -651,12 +538,12 @@ class Gui:
             return
         self.selected = self.db.add(newctx, password=newpass)
         self.db.save()
-        Gtk.main_quit()
+        self.window.close()
 
     def destroy(self, widget: Gtk.Widget, data: Optional[Any] = None) -> None:
-        Gtk.main_quit()
+        self.window.close()
 
     def return_value(self) -> Optional[Dict[str, str]]:
         if self.selected is None:
-            Gtk.main()
+            self.app.run()
         return self.selected
