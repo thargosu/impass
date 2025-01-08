@@ -1,3 +1,9 @@
+impass (0.14-1) unstable; urgency=medium
+
+  * new upstream release, moving to gtk 4
+
+ -- Daniel Kahn Gillmor <dkg@fifthhorseman.net>  Wed, 08 Jan 2025 01:16:55 -0500
+
 impass (0.13.1-2) unstable; urgency=medium
 
   * Add gpg-agent to !nocheck build-deps, to try to address #1081342
