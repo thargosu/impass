@@ -2,3 +2,5 @@
 *.pyc
 build
 impass.1
+*.egg-info
+.envrc

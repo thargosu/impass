@@ -18,6 +18,8 @@ from .version import __version__
 
 PROG = "impass"
 _swaymark = f"🔐{PROG}"
+DEFAULT_TYPE_DELAY_MS = 50
+MAX_TYPE_DELAY_MS = 10000
 
 ############################################################
 
@@ -34,6 +36,37 @@ def xclip(text: str) -> None:
 
 def log(*args: str) -> None:
     print(*args, file=sys.stderr)
+
+
+def type_delay_ms(value: str) -> int:
+    """Parse an inter-key delay specified in milliseconds."""
+    try:
+        delay = int(value)
+    except ValueError as e:
+        raise argparse.ArgumentTypeError(
+            "must be a whole number of milliseconds"
+        ) from e
+    if delay < 0:
+        raise argparse.ArgumentTypeError("must not be negative")
+    if delay > MAX_TYPE_DELAY_MS:
+        raise argparse.ArgumentTypeError(
+            f"must not be greater than {MAX_TYPE_DELAY_MS} milliseconds"
+        )
+    return delay
+
+
+def get_type_delay_ms() -> int:
+    """Read the default inter-key delay from the environment."""
+    value = os.getenv("IMPASS_TYPE_DELAY_MS", str(DEFAULT_TYPE_DELAY_MS))
+    try:
+        return type_delay_ms(value)
+    except argparse.ArgumentTypeError as e:
+        error(1, f"Invalid IMPASS_TYPE_DELAY_MS: {e}")
+
+
+def wtype_command(delay_ms: int) -> List[str]:
+    """Build the wtype command that injects text at the configured pace."""
+    return ["wtype", "-d", str(delay_ms), "-"]
 
 
 ############################################################
@@ -443,6 +476,16 @@ def gui(
         nargs="?",
         help="substring match for contexts",
     )
+    parser.add_argument(
+        "--type-delay",
+        type=type_delay_ms,
+        default=get_type_delay_ms(),
+        metavar="MILLISECONDS",
+        help=(
+            "delay between injected keystrokes in milliseconds "
+            f"(default: {get_type_delay_ms()}; also set IMPASS_TYPE_DELAY_MS)"
+        ),
+    )
     if args is None:
         return parser
     argsns = parser.parse_args(args)
@@ -496,14 +539,16 @@ def gui(
         if method == "xdo":
             x.focus_window(win)
             x.wait_for_window_focus(win)
-            x.type(result["password"])
+            # xdo uses microseconds; a non-zero delay gives reactive web
+            # forms time to finish handling each input event before the next.
+            x.enter_text_window(result["password"], delay=argsns.type_delay * 1000)
         elif method == "xclip":
             xclip(result["password"])
         elif method == "sway":
             # pick the right element
             i3conn.command(f"[{criteria}] focus")
             proc = subprocess.Popen(
-                ["wtype", "-"],
+                wtype_command(argsns.type_delay),
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
@@ -674,6 +719,11 @@ ENVIRONMENT
         focused wayland container. Default: xdo or sway, detected
         automatically.
 
+    IMPASS_TYPE_DELAY_MS  
+        Delay in milliseconds between injected keystrokes. Default: {DEFAULT_TYPE_DELAY_MS}.
+        This can make password entry reliable in reactive web forms that
+        rewrite a field while it is being typed.
+
 AUTHOR
     Jameson Graef Rollins <jrollins@finestructure.net>
     Daniel Kahn Gillmor <dkg@fifthhorseman.net>
@@ -769,7 +819,15 @@ def main() -> None:
     if os.path.basename(sys.argv[0]) == "assword":
         log("WARNING: assword has been renamed impass. Please update your invocations.")
     vfound = []
-    for var in ["DB", "KEYFILE", "KEYID", "PASSWORD", "DUMP_PASSWORDS", "XPASTE"]:
+    for var in [
+        "DB",
+        "KEYFILE",
+        "KEYID",
+        "PASSWORD",
+        "DUMP_PASSWORDS",
+        "XPASTE",
+        "TYPE_DELAY_MS",
+    ]:
         val = os.getenv("ASSWORD_" + var)
         if val:
             vfound.append(var)

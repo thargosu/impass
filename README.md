@@ -18,6 +18,12 @@ retrieved without displaying on the screen.  Multiple retrieval
 methods are available, including auto-typing them directly into an X11
 window (default), or inserting them into the X11 clipboard.
 
+Auto-typing is paced at 50 milliseconds per character by default, which
+avoids losing or mangling characters in reactive web forms.  Set
+`IMPASS_TYPE_DELAY_MS` to change the default, or pass `impass gui
+--type-delay MILLISECONDS` for one invocation.  Set it to `0` only for
+applications that are known to accept unpaced input reliably.
+
 impass was previously known as "assword".
 
 

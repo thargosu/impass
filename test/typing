@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+
+test_description='typing delay configuration'
+
+. lib/test-lib.sh
+
+################################################################
+
+test_expect_success 'the default delay protects reactive forms' '
+    output=$(python3 -c "from impass.__main__ import DEFAULT_TYPE_DELAY_MS; print(DEFAULT_TYPE_DELAY_MS)") &&
+    test_expect_equal "$output" 50
+'
+
+test_expect_success 'type delay accepts zero and whole milliseconds' '
+    output=$(python3 -c "from impass.__main__ import type_delay_ms; print(type_delay_ms(\"0\")); print(type_delay_ms(\"125\"))") &&
+    test_expect_equal "$output" "0
+125"
+'
+
+test_expect_success 'type delay rejects invalid values' '
+    python3 -c "from impass.__main__ import type_delay_ms; type_delay_ms(\"-1\")" >/dev/null 2>&1; test $? -ne 0 &&
+    python3 -c "from impass.__main__ import type_delay_ms; type_delay_ms(\"fast\")" >/dev/null 2>&1; test $? -ne 0
+'
+
+test_expect_success 'wtype receives the selected inter-key delay' '
+    output=$(python3 -c "from impass.__main__ import wtype_command; print(*wtype_command(125))") &&
+    test_expect_equal "$output" "wtype -d 125 -"
+'
+
+################################################################
+
+test_done

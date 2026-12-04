@@ -20,6 +20,7 @@ TESTS="
   basic
   library
   cli
+  typing
 "
 
 #  setup
